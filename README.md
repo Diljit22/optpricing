@@ -14,9 +14,9 @@ Python library for pricing, calibrating, and analyzing derivatives. 17 pricing m
 
 Diljit Singh · [LinkedIn](https://linkedin.com/in/singhdiljit/)
 
-![OptPricing dashboard](docs/images/optPricing_demo.gif)
+![OptPricing dashboard](https://raw.githubusercontent.com/diljit22/optpricing/main/docs/images/optPricing_demo.gif)
 
-The model is the distribution and the technique is the algorithm. The call is always `technique.price(option, stock, model, rate)`. Heston has no closed form, so the default technique is COS (Fang–Oosterlee). The same model also prices by Carr–Madan FFT and by Andersen's quadratic-exponential Monte Carlo. Design notes are in [ARCHITECTURE.md](ARCHITECTURE.md). The formulas are in [Methods](docs/guide/methods.md).
+The model is the distribution and the technique is the algorithm. The call is always `technique.price(option, stock, model, rate)`. Heston has no closed form, so the default technique is COS (Fang–Oosterlee). The same model also prices by Carr–Madan FFT and by Andersen's quadratic-exponential Monte Carlo. Design notes are in [ARCHITECTURE.md](https://github.com/diljit22/optpricing/blob/main/ARCHITECTURE.md). The formulas are in [Methods](https://diljit22.github.io/optpricing/guide/methods/).
 
 ---
 
@@ -75,13 +75,13 @@ Heston  COS 10.2295   FFT 10.2295   MC 10.2258
 COS - FFT = 1.78e-15
 ```
 
-The Monte Carlo line is fixed by `seed=1`. Delta, gamma, vega, and implied volatility for a Black–Scholes contract are in [Getting started](docs/guide/getting_started.md).
+The Monte Carlo line is fixed by `seed=1`. Delta, gamma, vega, and implied volatility for a Black–Scholes contract are in [Getting started](https://diljit22.github.io/optpricing/guide/getting_started/).
 
 ---
 
 ## Validation
 
-Maximum absolute error on the contracts in `tests/correctness/`. The reference is a QuantLib 1.44 value pinned in those tests, or a closed form. Heston is 5e-10 against `AnalyticHestonEngine` (7e-10 on the vectorised chain). The largest closed-form gap is CEV near γ = 1, at 6e-8, where the test allows 1e-7. Reprint the table with `uv run python benchmarks/accuracy.py`. The copy with the worst case of each row is in [Validation](docs/guide/validation.md).
+Maximum absolute error on the contracts in `tests/correctness/`. The reference is a QuantLib 1.44 value pinned in those tests, or a closed form. Heston is 5e-10 against `AnalyticHestonEngine` (7e-10 on the vectorised chain). The largest closed-form gap is CEV near γ = 1, at 6e-8, where the test allows 1e-7. Reprint the table with `uv run python benchmarks/accuracy.py`. The copy with the worst case of each row is in [Validation](https://diljit22.github.io/optpricing/guide/validation/).
 
 <!-- accuracy-summary -->
 | Model | Technique | Reference | Cases | Max abs error |
@@ -205,12 +205,12 @@ QuantLib is faster on the CRR and Leisen–Reimer trees, and on one analytic Hes
 * **Techniques.** Closed form, COS, Carr–Madan FFT, Gauss–Legendre, Crank–Nicolson, CRR, Leisen–Reimer, trinomial, European Monte Carlo, Longstaff–Schwartz.
 * **CLI and dashboard.** `optpricing price` prices one contract from the terminal (`--ticker` downloads a chain and needs a network), and `optpricing calibrate`, `backtest`, and `tune` walk a saved chain without a download; `optpricing dashboard` (the `ui` extra) is the Streamlit app in the gif, also hosted at [optpricing.streamlit.app](https://optpricing.streamlit.app/).
 
-Guides: [Introduction](https://diljit22.github.io/optpricing/guide/introduction/), [Installation](https://diljit22.github.io/optpricing/guide/installation/), [Getting started](https://diljit22.github.io/optpricing/guide/getting_started/), [Methods](docs/guide/methods.md), [Validation](docs/guide/validation.md), [API](https://diljit22.github.io/optpricing/guide/API/), [CLI](https://diljit22.github.io/optpricing/guide/CLI/), [Examples](https://diljit22.github.io/optpricing/guide/examples/).
+Guides: [Introduction](https://diljit22.github.io/optpricing/guide/introduction/), [Installation](https://diljit22.github.io/optpricing/guide/installation/), [Getting started](https://diljit22.github.io/optpricing/guide/getting_started/), [Methods](https://diljit22.github.io/optpricing/guide/methods/), [Validation](https://diljit22.github.io/optpricing/guide/validation/), [API](https://diljit22.github.io/optpricing/guide/API/), [CLI](https://diljit22.github.io/optpricing/guide/CLI/), [Examples](https://diljit22.github.io/optpricing/guide/examples/).
 
 ## Contributing
 
-See [CONTRIBUTING](CONTRIBUTING.md).
+See [CONTRIBUTING](https://github.com/diljit22/optpricing/blob/main/CONTRIBUTING.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/diljit22/optpricing/blob/main/LICENSE).

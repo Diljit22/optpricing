@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Calibration reuses the COS coefficient matrix while the optimiser's finite-difference step stays within 1e-5 of the parameters the matrix was built for. A larger move, or a characteristic function that needs more terms, rebuilds it. Prices on the reused matrix match a fresh expansion to 1e-10.
+- The dashboard date control defaults to the newest stored snapshot. "Live Data" remains a choice. A live chain downloads expirations concurrently, in the order Yahoo listed them.
+- README links that pointed at repo files are absolute, so the page renders on PyPI. The dashboard gif is unchanged footage.
+
 - The README quickstart is one offline snippet: a Black–Scholes price and a Heston option priced with COS, FFT and Monte Carlo. The dashboard gif is the same demo, compressed from 3.9 MB to 535 KB.
 - Project description is "17 pricing models and 10 techniques. Heston's absolute price error against QuantLib is at most 5e-10." Classifiers are Production/Stable and Typing :: Typed. The Heston figure is the measured maximum absolute price error against QuantLib 1.44 (5e-10 on the scalar engines, 7e-10 on the chain); the largest analytic gap elsewhere is CEV near γ = 1, at 6e-8.
 
