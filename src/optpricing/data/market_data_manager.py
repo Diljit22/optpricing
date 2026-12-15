@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -199,19 +200,29 @@ def _fetch_from_yfinance(ticker: str) -> pd.DataFrame | None:
         if not expirations:
             return None
 
-        all_options = []
-        for expiry in expirations:
+        def _one_expiry(expiry: str) -> list[pd.DataFrame]:
             opt = ticker_obj.option_chain(expiry)
+            frames = []
+            expiry_ts = pd.to_datetime(expiry)
             if not opt.calls.empty:
                 calls = opt.calls.copy()
                 calls["optionType"] = "call"
-                calls["expiry"] = pd.to_datetime(expiry)
-                all_options.append(calls)
+                calls["expiry"] = expiry_ts
+                frames.append(calls)
             if not opt.puts.empty:
                 puts = opt.puts.copy()
                 puts["optionType"] = "put"
-                puts["expiry"] = pd.to_datetime(expiry)
-                all_options.append(puts)
+                puts["expiry"] = expiry_ts
+                frames.append(puts)
+            return frames
+
+        # Yahoo's chain endpoint is one HTTP call per expiry. Keep the listed
+        # order so the concatenated frame does not depend on which call returns
+        # first.
+        workers = min(8, len(expirations))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            chunks = list(pool.map(_one_expiry, expirations))
+        all_options = [frame for chunk in chunks for frame in chunk]
 
         if not all_options:
             return None

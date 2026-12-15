@@ -53,12 +53,16 @@ def build_sidebar() -> tuple[str, str, str]:
             data_source_options = []
 
         data_source_options.insert(0, "Live Data")
-        default_date = params.get("date", "Live Data")
-        date_index = (
-            data_source_options.index(default_date)
-            if default_date in data_source_options
-            else 0
-        )
+        # Newest snapshot first (get_available_snapshot_dates). Live data stays
+        # a choice, but it is a network fetch, so it is not the default.
+        if len(data_source_options) > 1:
+            newest = data_source_options[1]
+        else:
+            newest = "Live Data"
+        default_date = params.get("date", newest)
+        if default_date not in data_source_options:
+            default_date = newest
+        date_index = data_source_options.index(default_date)
         snapshot_date = st.selectbox(
             "Snapshot Date",
             data_source_options,
