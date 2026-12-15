@@ -111,6 +111,11 @@ package-dir = { "" = "src" }
 [tool.setuptools.package-data]
 optpricing = ["py.typed"]
 
+# Streamlit Cloud reads this file from the entrypoint directory. It is not
+# part of the library.
+[tool.setuptools.exclude-package-data]
+optpricing = ["dashboard/requirements.txt"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
