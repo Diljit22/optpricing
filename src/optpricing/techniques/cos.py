@@ -134,6 +134,166 @@ def cos_n_terms(
     return int(n[small[0]]) if small.size else int(max_terms)
 
 
+class COSGrid:
+    """
+    Strike-dependent half of one COS expansion.
+
+    The coefficient matrix depends on the strikes and on the truncation
+    ``[a, b]`` and the term count, not on the characteristic function itself.
+    Pricing another parameter vector on the same grid is one ``phi(u)`` and a
+    matrix-vector product (:func:`cos_prices_from_grid`).
+    """
+
+    __slots__ = (
+        "a",
+        "b",
+        "adaptive",
+        "coeffs",
+        "max_strike",
+        "max_terms",
+        "n",
+        "shift",
+        "u",
+    )
+
+    def __init__(
+        self,
+        *,
+        a: float,
+        b: float,
+        n: int,
+        u: np.ndarray,
+        coeffs: np.ndarray,
+        shift: np.ndarray,
+        adaptive: bool,
+        max_strike: float,
+        max_terms: int,
+    ):
+        self.a = a
+        self.b = b
+        self.n = n
+        self.u = u
+        self.coeffs = coeffs
+        self.shift = shift
+        self.adaptive = adaptive
+        self.max_strike = max_strike
+        self.max_terms = max_terms
+
+
+def cos_expansion_unresolved(
+    phi: Any, a: float, b: float, n: int, *, tol: float
+) -> bool:
+    """
+    True when the tail at ``u = n pi / (b - a)`` is at least ``tol``.
+
+    This is the acceptance test in :func:`cos_n_terms`. A grid built for one
+    characteristic function fails it when a nearby parameter vector decays more
+    slowly and needs more terms.
+    """
+    width = b - a
+    if n < 1 or not math.isfinite(width) or width <= 0.0:
+        return True
+    u_n = n * math.pi / width
+    with np.errstate(all="ignore"):
+        decay = np.abs(np.asarray(phi(np.array([u_n])), dtype=complex)).reshape(-1)
+    if decay.size == 0 or not np.isfinite(decay[0]):
+        return True
+    return float(2.0 * decay[0] / (math.pi * u_n)) >= tol
+
+
+def build_cos_grid(
+    phi: Any,
+    spot: float,
+    strikes: np.ndarray,
+    r: float,
+    q: float,
+    T: float,
+    *,
+    width: float = 10.0,
+    tail_tol: float = 1e-12,
+    strip: tuple[float, float] | None = None,
+    n_terms: int | None = None,
+    tol: float = 1e-12,
+    max_terms: int = 1 << 16,
+) -> COSGrid:
+    """
+    Truncation, term count and put-coefficient matrix for one maturity.
+
+    The matrix is the strike-dependent part of :func:`cos_prices`. ``phi`` is
+    read only to choose ``[a, b]`` and the number of terms.
+    """
+    strikes = np.asarray(strikes, dtype=float)
+    log_forward = math.log(spot) + (r - q) * T
+    a, b = cos_truncation(phi, log_forward, width, tail_tol, strip)
+    n = n_terms or cos_n_terms(phi, a, b, tol=tol, max_terms=max_terms)
+    u = np.arange(n) * (math.pi / (b - a))
+    # Put payoff (K - e^y)^+ on [a, d], d = ln K clipped to the range.
+    d = np.clip(np.log(strikes), a, b)[:, None]
+    arg = u * (d - a)
+    cos_arg, sin_arg = np.cos(arg), np.sin(arg)
+    exp_d = np.exp(d)
+    chi = (cos_arg * exp_d - math.exp(a) + u * sin_arg * exp_d) / (1.0 + u * u)
+    psi = np.empty_like(arg)
+    psi[:, 0] = d[:, 0] - a
+    psi[:, 1:] = sin_arg[:, 1:] / u[1:]
+    coeffs = (2.0 / (b - a)) * (strikes[:, None] * psi - chi)
+    shift = np.exp(-1j * u * a)
+    shift[0] *= 0.5
+    return COSGrid(
+        a=a,
+        b=b,
+        n=n,
+        u=u,
+        coeffs=coeffs,
+        shift=shift,
+        adaptive=n_terms is None,
+        max_strike=float(strikes.max()),
+        max_terms=max_terms,
+    )
+
+
+def cos_prices_from_grid(
+    phi: Any,
+    grid: COSGrid,
+    spot: float,
+    strikes: np.ndarray,
+    is_call: np.ndarray,
+    r: float,
+    q: float,
+    T: float,
+    *,
+    stacklevel: int = 2,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Prices and deltas from a grid built by :func:`build_cos_grid`.
+
+    ``phi(u)`` and one matrix-vector product. The put is expanded and the call
+    follows by put-call parity, as in :func:`cos_prices`.
+    """
+    strikes = np.asarray(strikes, dtype=float)
+    is_call = np.asarray(is_call, dtype=bool)
+    with np.errstate(all="ignore"):
+        phase = np.asarray(phi(grid.u), dtype=complex) * grid.shift
+    # Put coefficients are O(K / u^2), so the neglected terms sum to at most
+    # ~ 2 K |phi(u_N)| / (pi u_N); measured errors are 1e-4 to 4e-2 of it.
+    tail_bound = 2.0 * grid.max_strike * abs(phase[-1]) / (math.pi * grid.u[-1])
+    if grid.adaptive and tail_bound > _TAIL_WARN * grid.max_strike:
+        warnings.warn(
+            f"COS series truncated at max_terms={grid.max_terms}: the neglected "
+            f"tail is bounded by {tail_bound:.1e} because the characteristic "
+            "function decays slowly (a near-degenerate law, e.g. Variance Gamma "
+            "or CGMY over a few days); the actual error is typically 100x smaller.",
+            RuntimeWarning,
+            stacklevel=stacklevel,
+        )
+    df_r, df_q = math.exp(-r * T), math.exp(-q * T)
+    put = df_r * (grid.coeffs @ phase.real)
+    put_delta = df_r * (grid.coeffs @ (1j * grid.u * phase).real) / spot
+    prices = np.where(is_call, put + spot * df_q - strikes * df_r, put)
+    deltas = np.where(is_call, put_delta + df_q, put_delta)
+    return prices, deltas
+
+
 def cos_prices(
     phi: Any,
     spot: float,
@@ -159,45 +319,23 @@ def cos_prices(
     the delta from the same series. ``strip`` is the model's moment strip (see
     `cos_truncation`). Returns ``(prices, deltas)``.
     """
-    strikes = np.asarray(strikes, dtype=float)
-    is_call = np.asarray(is_call, dtype=bool)
-    log_forward = math.log(spot) + (r - q) * T
-    a, b = cos_truncation(phi, log_forward, width, tail_tol, strip)
-    n = n_terms or cos_n_terms(phi, a, b, tol=tol, max_terms=max_terms)
-    u = np.arange(n) * (math.pi / (b - a))
-    with np.errstate(all="ignore"):
-        phase = np.asarray(phi(u), dtype=complex) * np.exp(-1j * u * a)
-    # Put coefficients are O(K / u^2), so the neglected terms sum to at most
-    # ~ 2 K |phi(u_N)| / (pi u_N); measured errors are 1e-4 to 4e-2 of it.
-    tail_bound = 2.0 * strikes.max() * abs(phase[-1]) / (math.pi * u[-1])
-    if n_terms is None and tail_bound > _TAIL_WARN * strikes.max():
-        warnings.warn(
-            f"COS series truncated at max_terms={max_terms}: the neglected tail "
-            f"is bounded by {tail_bound:.1e} because the characteristic function "
-            "decays slowly (a near-degenerate law, e.g. Variance Gamma or CGMY "
-            "over a few days); the actual error is typically 100x smaller.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-    phase[0] *= 0.5
-
-    # Put payoff (K - e^y)^+ on [a, d], d = ln K clipped to the range.
-    d = np.clip(np.log(strikes), a, b)[:, None]
-    arg = u * (d - a)
-    cos_arg, sin_arg = np.cos(arg), np.sin(arg)
-    exp_d = np.exp(d)
-    chi = (cos_arg * exp_d - math.exp(a) + u * sin_arg * exp_d) / (1.0 + u * u)
-    psi = np.empty_like(arg)
-    psi[:, 0] = d[:, 0] - a
-    psi[:, 1:] = sin_arg[:, 1:] / u[1:]
-    coeffs = (2.0 / (b - a)) * (strikes[:, None] * psi - chi)
-
-    df_r, df_q = math.exp(-r * T), math.exp(-q * T)
-    put = df_r * (coeffs @ phase.real)
-    put_delta = df_r * (coeffs @ (1j * u * phase).real) / spot
-    prices = np.where(is_call, put + spot * df_q - strikes * df_r, put)
-    deltas = np.where(is_call, put_delta + df_q, put_delta)
-    return prices, deltas
+    grid = build_cos_grid(
+        phi,
+        spot,
+        strikes,
+        r,
+        q,
+        T,
+        width=width,
+        tail_tol=tail_tol,
+        strip=strip,
+        n_terms=n_terms,
+        tol=tol,
+        max_terms=max_terms,
+    )
+    return cos_prices_from_grid(
+        phi, grid, spot, strikes, is_call, r, q, T, stacklevel=3
+    )
 
 
 class COSTechnique(BaseTechnique, GreekMixin, IVMixin):

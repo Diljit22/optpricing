@@ -9,6 +9,7 @@ from optpricing.atoms import Option, OptionType, Rate, Stock
 from optpricing.models import (
     BSMModel,
     CGMYModel,
+    HestonModel,
     HyperbolicModel,
     KouModel,
     MertonJumpModel,
@@ -16,7 +17,7 @@ from optpricing.models import (
     VarianceGammaModel,
 )
 from optpricing.techniques import COSTechnique
-from optpricing.techniques.cos import cos_prices
+from optpricing.techniques.cos import build_cos_grid, cos_prices, cos_prices_from_grid
 
 
 @pytest.fixture
@@ -153,6 +154,40 @@ def test_moment_strip_keeps_the_truncation_off_kous_pole():
         for K in (80.0, 140.0)
     ]
     assert prices == pytest.approx([20.000749423750, 4.5168940781e-4], abs=1e-10)
+
+
+def test_cos_grid_matches_cos_prices():
+    """The cached coefficient matrix is the same series, not an approximation."""
+    stock = Stock(spot=100.0, dividend=0.01)
+    rate = Rate(rate=0.05)
+    strikes = np.linspace(80.0, 120.0, 11)
+    is_call = np.arange(strikes.size) % 2 == 0
+    cases = (
+        (BSMModel(params={"sigma": 0.2}), 1.0),
+        (BSMModel(params={"sigma": 0.2}), 1 / 365),
+        (HestonModel(), 0.5),
+    )
+    for model, maturity in cases:
+        r, q = rate.get_rate(maturity), stock.dividend
+        phi = model.cf(t=maturity, spot=stock.spot, r=r, q=q)
+        strip = model.moment_strip()
+        direct, direct_delta = cos_prices(
+            phi, stock.spot, strikes, is_call, r, q, maturity, strip=strip
+        )
+        grid = build_cos_grid(
+            phi,
+            stock.spot,
+            strikes,
+            r,
+            q,
+            maturity,
+            strip=strip,
+        )
+        cached, cached_delta = cos_prices_from_grid(
+            phi, grid, stock.spot, strikes, is_call, r, q, maturity
+        )
+        np.testing.assert_allclose(cached, direct, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(cached_delta, direct_delta, atol=1e-12, rtol=0)
 
 
 def test_cos_warns_when_the_series_is_truncated():

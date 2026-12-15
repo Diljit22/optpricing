@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import time
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,6 +28,19 @@ Defines the main Calibrator class used to fit financial models to market data.
 logger = logging.getLogger(__name__)
 
 _FELLER_KEYS = ("kappa", "theta", "vol_of_vol")
+
+
+@contextmanager
+def _suppress_probe_warnings() -> Iterator[None]:
+    """Optimiser probes are not a parameter choice the caller asked to see."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="COS series truncated", category=RuntimeWarning
+        )
+        warnings.filterwarnings(
+            "ignore", message="Feller condition", category=UserWarning
+        )
+        yield
 
 
 @dataclass
@@ -213,10 +227,7 @@ class Calibrator:
     def _prices(self, model: BaseModel) -> np.ndarray:
         # The optimiser probes near-degenerate corners of the parameter space;
         # a fitted model that is one still warns when it is evaluated.
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore", message="COS series truncated", category=RuntimeWarning
-            )
+        with _suppress_probe_warnings():
             return price_chain(
                 self.layout,
                 self.stock,
@@ -251,16 +262,17 @@ class Calibrator:
     def loss(self, params: dict[str, float]) -> float:
         """Weighted mean squared residual (plus penalties) for a parameter set."""
         self.n_evaluations += 1
-        try:
-            model = self.model.with_params(**params)
-        except ValueError as e:
-            logger.debug("Invalid params %s (%s)", params, e)
-            return self._invalid_loss
-        try:
-            res = self._residuals(model)
-        except (ValueError, FloatingPointError, ZeroDivisionError) as e:
-            logger.debug("Pricing failed for %s (%s)", params, e)
-            return self._invalid_loss
+        with _suppress_probe_warnings():
+            try:
+                model = self.model.with_params(**params)
+            except ValueError as e:
+                logger.debug("Invalid params %s (%s)", params, e)
+                return self._invalid_loss
+            try:
+                res = self._residuals(model)
+            except (ValueError, FloatingPointError, ZeroDivisionError) as e:
+                logger.debug("Pricing failed for %s (%s)", params, e)
+                return self._invalid_loss
         if not np.all(np.isfinite(res)):
             return self._invalid_loss
         value = float(np.sum(self._weights * res * res) / np.sum(self._weights))
@@ -470,7 +482,8 @@ class Calibrator:
 
     def _final_rmse(self, params: dict[str, float]) -> tuple[float, float]:
         try:
-            prices = self._prices(self.model.with_params(**params))
+            with _suppress_probe_warnings():
+                prices = self._prices(self.model.with_params(**params))
         except Exception:  # pragma: no cover - defensive
             return float("nan"), float("nan")
         price_err = prices - self._target_price
