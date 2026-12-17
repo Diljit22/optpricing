@@ -1,0 +1,41 @@
+# Open the hosted dashboard so a quiet week does not leave it asleep.
+# GitHub disables scheduled workflows on a public repo after 60 days without a commit.
+# Playwright is installed in this job only. It is not a project dependency.
+
+name: Keep the dashboard awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    name: Open the hosted app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        working-directory: /tmp
+        run: |
+          uv venv /tmp/keepalive
+          uv pip install --python /tmp/keepalive/bin/python playwright
+          /tmp/keepalive/bin/playwright install --with-deps chromium
+
+      - name: Wake the app
+        run: /tmp/keepalive/bin/python scripts/keepalive.py
