@@ -199,6 +199,34 @@ QuantLib is faster on the CRR and Leisen–Reimer trees, and on one analytic Hes
 
 ---
 
+## Market fit
+
+BSM, Merton and Heston on one stored SPY chain, through the daily workflow. Reprint with:
+
+```bash
+uv run python benchmarks/calibration_table.py
+```
+
+![SPY implied volatility](https://raw.githubusercontent.com/diljit22/optpricing/main/docs/images/calibration.png)
+
+<!-- calibration-table -->
+SPY 2025-07-09, spot 623.74, dividend yield 1.28%, rate 4.33%. 6550 quotes in the snapshot, 2433 in the fit, 2803 in the error. One start, implied-volatility objective, inverse-spread weights. Merton's jump parameters start from the stored SPY return history. Quotes are out of the money, from 7 days to 2 years. The fit keeps forward moneyness 0.7–1.3; the error uses 0.6–1.4. The error is the root-mean-square implied-volatility residual on the evaluation quotes, in volatility points (1 point = 0.01). The time is the median of 5 runs of that workflow after one warmup, on `macOS-26.7.3-arm64-arm-64bit`, git `2ade2fb`, Python 3.12.15, NumPy 2.5.4, SciPy 1.18.1.
+
+| Model | IV RMSE (vol points) | Median (s) |
+| --- | ---: | ---: |
+| BSM | 9.28 | 0.04 |
+| Merton | 3.18 | 0.45 |
+| Heston | 2.82 | 1.58 |
+
+BSM: σ = 0.214295.
+Merton: σ = 0.127211, λ = 0.105024, μ_j = -0.279857, σ_j = 0.176384.
+Heston: v0 = 0.0195675, κ = 2.69452, θ = 0.0620786, ρ = -0.763776, vol of vol = 1.5.
+
+Heston finished with `vol_of_vol` on its upper bound of 1.5. That row is the bound fit, not an interior optimum. Heston violates the Feller condition there (2 κ θ = 0.335, vol of vol² = 2.250).
+<!-- /calibration-table -->
+
+---
+
 ## Also in the box
 
 * **Models.** Stochastic volatility (Heston, SABR), jumps (Merton, Bates, Kou, SABR with jumps), pure Lévy (VG, NIG, CGMY, Hyperbolic), local volatility (CEV, Dupire), rates (Vasicek, CIR), Black's approximation, the perpetual put, and parity / implied rate.

@@ -42,6 +42,23 @@ def test_readme_accuracy_matches_json():
     assert _span(guide, "accuracy-convergence") == slopes
 
 
+def test_readme_calibration_matches_json():
+    showcase = _load("calibration_table", ROOT / "benchmarks" / "calibration_table.py")
+    payload = json.loads((ROOT / "benchmarks" / "calibration.json").read_text())
+    body = showcase.render(payload)
+    readme = (ROOT / "README.md").read_text()
+    guide = (ROOT / "docs" / "guide" / "validation.md").read_text()
+    assert _span(readme, "calibration-table") == body
+    assert _span(guide, "calibration-table") == body
+    image = ROOT / "docs" / "images" / "calibration.png"
+    assert image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    url = (
+        "https://raw.githubusercontent.com/diljit22/optpricing/"
+        "main/docs/images/calibration.png"
+    )
+    assert url in readme
+
+
 def test_readme_performance_matches_json():
     bench = _load("bench_tables", ROOT / "benchmarks" / "run_benchmarks.py")
     payload = json.loads(
