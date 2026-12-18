@@ -6,9 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [3.1.0] - 2026-12-15
+## [3.1.0] - 2026-12-17
 
-The date is the day these notes were written. Change it if the tag is cut later.
 `src/optpricing/dashboard/requirements.txt` still installs `optpricing[ui]==3.0.1`.
 Bump that pin to 3.1.0 only after this version is on PyPI: 3.0.1 does not contain
 the calibration speed-up below.
