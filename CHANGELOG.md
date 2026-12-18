@@ -6,8 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-15
+
+The date is the day these notes were written. Change it if the tag is cut later.
+`src/optpricing/dashboard/requirements.txt` still installs `optpricing[ui]==3.0.1`.
+Bump that pin to 3.1.0 only after this version is on PyPI: 3.0.1 does not contain
+the calibration speed-up below.
+
 ### Added
 
+- `benchmarks/calibration_table.py` fits BSM, Merton and Heston on the stored SPY 2025-07-09 chain (one start, implied-volatility objective, inverse-spread weights) and writes `benchmarks/calibration.json`, the Market fit section in the README and the validation guide, and `docs/images/calibration.png`. The error is the evaluation-set implied-volatility RMSE. A parameter that finishes on a bound is named. `--check` fits once more and fails if that error moves by more than 0.01 volatility points. `tests/test_published_numbers.py` checks the spans against the JSON.
+- `scripts/keepalive.py` and `.github/workflows/keepalive.yml` open https://optpricing.streamlit.app every six hours and click the wake button when the app is asleep. Playwright is installed in that job only. It is not a project dependency.
 - `benchmarks/accuracy.py` reprints the model × technique errors behind the README. `uv run python benchmarks/accuracy.py` rewrites `benchmarks/accuracy.json` and the tables in `README.md` and `docs/guide/validation.md`; `--check` reprices and fails if a published error moves. The `workflow_dispatch` CI job runs `--check`.
 - A Performance section in the README, filled from `benchmarks/results/2026-11-18-arm64.json`. The machine and git revision are stated once. Each row says what it prices, and a QuantLib 1.44 column times that contract with QuantLib's own engine. The Black–Scholes cell calls `recalculate()` before each of the 1,000 prices, because `NPV()` caches an unchanged option. A note under the table records where QuantLib is faster, the one-core Monte Carlo time, and that the chain is five COS expansions. American lattice cases `crr_am_1000`, `crr_am_5000` and `lr_am_5000` are in the suite. `tests/test_published_numbers.py` checks both tables against the JSON.
 - `docs/guide/methods.md` (BSM, the Heston little-trap characteristic function, COS, Carr–Madan with Lord–Kahl damping, Crank–Nicolson with Rannacher startup, Leisen–Reimer, LSMC, Andersen QE) and `ARCHITECTURE.md`.
@@ -16,6 +25,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Calibration reuses the COS coefficient matrix while the optimiser's finite-difference step stays within 1e-5 of the parameters the matrix was built for. A larger move, or a characteristic function that needs more terms, rebuilds it. Prices on the reused matrix match a fresh expansion to 1e-10.
+- The dashboard date control defaults to the newest stored snapshot. "Live Data" remains a choice. A live chain downloads expirations concurrently, in the order Yahoo listed them.
+- README links that pointed at repo files are absolute, so the page renders on PyPI. The dashboard gif is unchanged footage.
 - The README quickstart is one offline snippet: a Black–Scholes price and a Heston option priced with COS, FFT and Monte Carlo. The dashboard gif is the same demo, compressed from 3.9 MB to 535 KB.
 - Project description is "17 pricing models and 10 techniques. Heston's absolute price error against QuantLib is at most 5e-10." Classifiers are Production/Stable and Typing :: Typed. The Heston figure is the measured maximum absolute price error against QuantLib 1.44 (5e-10 on the scalar engines, 7e-10 on the chain); the largest analytic gap elsewhere is CEV near γ = 1, at 6e-8.
 - Monte Carlo kernels fill a preallocated buffer of standard normals each time step instead of allocating a new array. The Heston QE case (`mc_heston_100k`) is unchanged at 23.3 ms: the normals were not the cost, and the QE uniforms are still allocated inside the step.

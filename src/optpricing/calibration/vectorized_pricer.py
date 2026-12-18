@@ -5,7 +5,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from optpricing.techniques.cos import cos_prices
+from optpricing.techniques.cos import (
+    COSGrid,
+    build_cos_grid,
+    cos_expansion_unresolved,
+    cos_prices_from_grid,
+)
 from optpricing.techniques.integration import IntegrationTechnique
 
 if TYPE_CHECKING:
@@ -38,10 +43,18 @@ Every model that can be calibrated prices a whole chain through one function,
 Repeated pricing of the same chain (calibration) should build a
 :class:`ChainLayout` once: it caches the per-maturity strike groups and, for
 ``method="gauss"``, the model-independent Fourier kernels ``exp(-i u ln K) / u``.
+For ``method="cos"`` it also keeps each maturity's coefficient matrix and
+reuses it when the parameters have moved by less than 1e-5, which is the
+finite-difference step of a calibration. A larger move, or a characteristic
+function that needs more terms, rebuilds the matrix.
 """
 
 _CHAIN_METHODS = ("cos", "gauss")
 _CHAIN_COS_TOL = 1e-9
+# L-BFGS-B's two-point step on the unit-cube parameters is about 1e-8 times
+# the width of a bound. 1e-5 stays above that step and below a move that
+# changes a Heston price by 1e-10 on a frozen COS grid.
+_COS_REUSE_ATOL = 1e-5
 
 
 class ChainLayout:
@@ -90,6 +103,8 @@ class ChainLayout:
                 )
         self.u, self.w = IntegrationTechnique.gauss_nodes(upper_bound, n_nodes)
         self._twist: list[np.ndarray | None] = [None] * len(self.groups)
+        self._cos_grids: list[COSGrid | None] | None = None
+        self._cos_anchor: tuple[tuple, np.ndarray] | None = None
 
     def twist(self, i: int) -> np.ndarray:
         """``exp(-i u ln K) / u`` for maturity group ``i`` (cached)."""
@@ -111,6 +126,48 @@ def _closed_form_chain(
         )
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+        value, bool
+    )
+
+
+def _cos_anchor(
+    model: BaseModel,
+    stock: Stock,
+    rate: Rate,
+    layout: ChainLayout,
+    kwargs: dict[str, Any],
+) -> tuple[tuple, np.ndarray]:
+    """Identity of a COS grid: parameter names exactly, numbers within 1e-5."""
+    keys = tuple(sorted(model.params))
+    numbers = [float(model.params[key]) for key in keys]
+    exact: list[Any] = [keys]
+    for key in sorted(kwargs):
+        value = kwargs[key]
+        if _is_number(value):
+            numbers.append(float(value))
+            exact.append(("kw", key))
+        else:
+            exact.append(("kw", key, repr(value)))
+    numbers.append(float(stock.spot))
+    numbers.append(float(stock.dividend))
+    for maturity, *_rest in layout.groups:
+        numbers.append(float(rate.get_rate(maturity)))
+    return tuple(exact), np.asarray(numbers, dtype=float)
+
+
+def _cos_anchor_close(
+    left: tuple[tuple, np.ndarray] | None,
+    right: tuple[tuple, np.ndarray] | None,
+) -> bool:
+    if left is None or right is None or left[0] != right[0]:
+        return False
+    if left[1].shape != right[1].shape:
+        return False
+    return bool(np.max(np.abs(left[1] - right[1])) <= _COS_REUSE_ATOL)
+
+
 def _cos_chain(
     layout: ChainLayout,
     stock: Stock,
@@ -121,15 +178,35 @@ def _cos_chain(
 ) -> None:
     S, q = stock.spot, stock.dividend
     strip = model.moment_strip()
-    for T, loc, K, is_call in layout.groups:
+    anchor = _cos_anchor(model, stock, rate, layout, kwargs)
+    grids = layout._cos_grids
+    reuse = _cos_anchor_close(anchor, layout._cos_anchor) and grids is not None
+    if grids is None or len(grids) != len(layout.groups):
+        reuse = False
+        grids = [None] * len(layout.groups)
+    built: list[COSGrid | None] = []
+    for i, (T, loc, K, is_call) in enumerate(layout.groups):
         r = rate.get_rate(T)
         with np.errstate(all="ignore"):
             # Far-from-valid parameter sets give NaNs, which the caller handles
             # (calibration penalty).
             phi = model.cf(t=T, spot=S, r=r, q=q, **kwargs)
-            prices[loc] = cos_prices(
-                phi, S, K, is_call, r, q, T, strip=strip, tol=_CHAIN_COS_TOL
+            grid = grids[i] if reuse else None
+            if grid is not None and cos_expansion_unresolved(
+                phi, grid.a, grid.b, grid.n, tol=_CHAIN_COS_TOL
+            ):
+                grid = None
+            if grid is None:
+                grid = build_cos_grid(
+                    phi, S, K, r, q, T, strip=strip, tol=_CHAIN_COS_TOL
+                )
+            prices[loc] = cos_prices_from_grid(
+                phi, grid, S, K, is_call, r, q, T, stacklevel=4
             )[0]
+        built.append(grid)
+    layout._cos_grids = built
+    if not reuse:
+        layout._cos_anchor = anchor
 
 
 def _characteristic_function_chain(

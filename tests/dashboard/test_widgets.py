@@ -149,9 +149,32 @@ def test_build_sidebar_data_source_error(mock_streamlit, mock_config_and_data):
     )
 
 
+def test_build_sidebar_defaults_to_the_newest_snapshot(
+    mock_streamlit, mock_config_and_data
+):
+    """No date in the query string selects the first stored snapshot, not live."""
+    stored = {"ticker": "SPY", "model": "BSM"}
+    mock_streamlit["query_params"].get.side_effect = lambda key, default=None: (
+        stored.get(key, default)
+    )
+    mock_streamlit["selectbox"].side_effect = ["SPY", "2023-01-01", "BSM"]
+
+    result = build_sidebar()
+
+    assert result == ("SPY", "2023-01-01", "BSM")
+    mock_streamlit["selectbox"].assert_any_call(
+        "Snapshot Date",
+        ["Live Data", "2023-01-01", "2023-02-01"],
+        index=1,
+        key="date_selector",
+    )
+
+
 def test_build_sidebar_invalid_date_and_model(mock_streamlit, mock_config_and_data):
     """
     Test build_sidebar with invalid date and model in query params.
+
+    An unknown date falls back to the newest snapshot rather than a live fetch.
     """
     mock_config, mock_get_dates = mock_config_and_data
     mock_streamlit["query_params"].get.side_effect = [
@@ -161,17 +184,17 @@ def test_build_sidebar_invalid_date_and_model(mock_streamlit, mock_config_and_da
     ]
     mock_streamlit["selectbox"].side_effect = [
         "SPY",
-        "Live Data",
+        "2023-01-01",
         "BSM",
     ]
 
     result = build_sidebar()
 
-    assert result == ("SPY", "Live Data", "BSM")
+    assert result == ("SPY", "2023-01-01", "BSM")
     mock_streamlit["selectbox"].assert_any_call(
         "Snapshot Date",
         ["Live Data", "2023-01-01", "2023-02-01"],
-        index=0,
+        index=1,
         key="date_selector",
     )
     mock_streamlit["selectbox"].assert_any_call(

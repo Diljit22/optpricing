@@ -1,0 +1,5 @@
+# Streamlit Community Cloud prefers a requirements file next to the entrypoint
+# over the repo's uv.lock. The lock's default group installs the docs and
+# lint tools. This file installs the dashboard extra only.
+# Bump the pin in the same commit that publishes the release it should run.
+optpricing[ui]==3.0.1

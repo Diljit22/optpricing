@@ -7,6 +7,9 @@ from scipy.stats import norm
 
 from optpricing.atoms import Rate, Stock
 from optpricing.calibration.vectorized_pricer import (
+    ChainLayout,
+    build_cos_grid,
+    price_chain,
     price_options_vectorized,
     supports_vectorized_pricing,
 )
@@ -189,6 +192,43 @@ def test_monte_carlo_fallback_matches_closed_form_for_bsm(chain):
         chain, stock, model, rate, allow_mc=True, mc_paths=200_000, mc_steps=5
     )
     np.testing.assert_allclose(mc, exact, atol=0.1)
+
+
+def test_cos_grid_is_reused_for_a_finite_difference_step(chain, monkeypatch):
+    """A 1e-8 parameter step reuses the matrix and stays within 1e-10.
+
+    A move large enough to change the truncation rebuilds it, and then matches
+    a fresh expansion.
+    """
+    stock, rate = Stock(spot=100.0, dividend=0.01), Rate(rate=0.04)
+    model = HestonModel()
+    builds = {"n": 0}
+
+    def counted(*args, **kwargs):
+        builds["n"] += 1
+        return build_cos_grid(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "optpricing.calibration.vectorized_pricer.build_cos_grid", counted
+    )
+    layout = ChainLayout(chain)
+    first = price_chain(layout, stock, model, rate)
+    built_once = builds["n"]
+    assert built_once == len(layout.groups)
+
+    nudged = model.with_params(v0=model.params["v0"] + 1e-8)
+    second = price_chain(layout, stock, nudged, rate)
+    assert builds["n"] == built_once
+    fresh = price_options_vectorized(chain, stock, nudged, rate)
+    np.testing.assert_allclose(second, fresh, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(second, first, atol=1e-6, rtol=0)
+
+    far = model.with_params(vol_of_vol=0.9)
+    third = price_chain(layout, stock, far, rate)
+    assert builds["n"] > built_once
+    np.testing.assert_allclose(
+        third, price_options_vectorized(chain, stock, far, rate), atol=1e-10, rtol=0
+    )
 
 
 def test_empty_chain_returns_empty_array():

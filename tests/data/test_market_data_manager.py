@@ -136,6 +136,46 @@ def test_fetch_from_yfinance_builds_v2_schema(monkeypatch, mock_yfinance_ticker)
     assert df["yf_dividend_yield"].iloc[0] == pytest.approx(0.02)
 
 
+def test_fetch_from_yfinance_keeps_expiry_order(monkeypatch):
+    """Concurrent expiry downloads are concatenated in the listed order."""
+    import time
+
+    def quote(symbol: str, strike: float) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "contractSymbol": [symbol],
+                "strike": [strike],
+                "bid": [1.0],
+                "ask": [1.2],
+                "impliedVolatility": [0.2],
+            }
+        )
+
+    class Ticker:
+        options = ["2099-01-15", "2099-02-19"]
+        fast_info = {"lastPrice": 100.0}
+        info = {"dividendYield": 2.0}
+
+        def option_chain(self, expiry: str):
+            opt = MagicMock()
+            opt.puts = pd.DataFrame()
+            if expiry == "2099-01-15":
+                time.sleep(0.05)
+                opt.calls = quote("C-JAN", 100.0)
+            else:
+                opt.calls = quote("C-FEB", 105.0)
+            return opt
+
+    monkeypatch.setattr(
+        market_data_manager, "yf", MagicMock(Ticker=lambda ticker: Ticker())
+    )
+    monkeypatch.setattr(market_data_manager, "get_live_risk_free_rate", lambda: 0.045)
+
+    df = market_data_manager._fetch_from_yfinance("SPY")
+
+    assert list(df["contractSymbol"]) == ["C-JAN", "C-FEB"]
+
+
 def test_fetch_from_yfinance_exception(monkeypatch, caplog):
     mock_ticker = MagicMock(spec=yf.Ticker)
     type(mock_ticker).options = property(
