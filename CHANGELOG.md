@@ -8,9 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [3.1.0] - 2026-12-17
 
-`src/optpricing/dashboard/requirements.txt` still installs `optpricing[ui]==3.0.1`.
-Bump that pin to 3.1.0 only after this version is on PyPI: 3.0.1 does not contain
-the calibration speed-up below.
+Streamlit Cloud installs `optpricing[ui]==3.1.0`. The previous pin, 3.0.1, does not
+contain the calibration speed-up.
 
 ### Added
 
