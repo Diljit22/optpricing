@@ -60,6 +60,19 @@ The interval is the Chernoff bound on the tails from the moment strip of
 when a side has no usable moments. \(N\) grows until the tail of \(\varphi\) is
 small, and stops at \(2^{16}\) with a warning.
 
+The same coefficients \(A_k = \frac{2}{b-a}\operatorname{Re}[\varphi(u_k)e^{-iu_k a}]\)
+are the cosine expansion of the density of \(y=\ln S_T\):
+
+\[
+f(y) \approx \sum_{k=0}^{N-1}{}' A_k \cos\bigl(u_k(y-a)\bigr),
+\quad
+F(x) = A_0(x-a) + \sum_{k=1}^{N-1} \frac{A_k}{u_k}\sin\bigl(u_k(x-a)\bigr).
+\]
+
+`COSTechnique.density` returns that density on a grid, and `COSTechnique.cdf`
+returns \(F\). On Black–Scholes, \(f\) is the lognormal density of \(Y\) and
+\(1-F(\ln K)=N(d_2)\).
+
 Fang and Oosterlee, *SIAM Journal on Scientific Computing* 31 (2008).
 
 ## Carr–Madan FFT

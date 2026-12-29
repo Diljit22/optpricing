@@ -87,7 +87,28 @@ iv = cf_technique.implied_volatility(
 print(f"Implied volatility for a target price of ${target_price:.2f}: {iv:.4%}")
 ```
 
-## Example 4: Pricing an Interest Rate Product
+## Example 4: Risk-neutral density from COS
+
+A model with a characteristic function has a COS density. `density` returns a grid of `ln S_T` and the density on that grid; `cdf` is the distribution function. For a Black–Scholes call, `1 - cdf(..., log(strike))` is `N(d2)`.
+
+```python
+from math import log
+
+from optpricing import COSTechnique, Rate, Stock
+from optpricing.models import HestonModel
+
+stock = Stock(spot=100.0, dividend=0.01)
+rate = Rate(rate=0.05)
+heston = HestonModel(
+    params={"v0": 0.04, "kappa": 2.0, "theta": 0.05, "rho": -0.7, "vol_of_vol": 0.3}
+)
+cos = COSTechnique()
+log_spot, density = cos.density(stock, heston, rate, maturity=1.0)
+prob_itm = 1.0 - cos.cdf(stock, heston, rate, 1.0, log(105.0))
+print(f"Heston P(S_T > 105) = {prob_itm:.4f}")
+```
+
+## Example 5: Pricing an Interest Rate Product
 
 The framework is not limited to equity options. It can be used to price other derivatives, such as Zero-Coupon Bonds using short-rate models.
 

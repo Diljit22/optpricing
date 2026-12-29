@@ -25,6 +25,7 @@ This is an on-demand pricing tool. It allows you to manually set every parameter
 - Building intuition about how different parameters affect option prices and Greeks.
 - Performing sensitivity analysis.
 - Comparing the output of different numerical techniques for the same model.
+- Plotting the risk-neutral density of the spot at expiry, recovered by COS, for every model with a characteristic function.
 
 ### 2. Calibration & IV
 

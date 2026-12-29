@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `COSTechnique.density` and `COSTechnique.cdf` recover the risk-neutral law of `ln S_T` from the same Fang–Oosterlee cosine coefficients that price the option. On Black–Scholes the density matches the lognormal to 1e-10 and `1 - F(ln K)` matches `N(d2)`. The pricer page plots the density of `S_T` for every model with a characteristic function.
+
 ## [3.1.0] - 2026-12-17
 
 Streamlit Cloud installs `optpricing[ui]==3.1.0`. The previous pin, 3.0.1, does not
