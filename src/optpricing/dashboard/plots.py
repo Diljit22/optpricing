@@ -209,6 +209,27 @@ def plot_error_heatmap(
     return fig
 
 
+def plot_terminal_density(spots: np.ndarray, density: np.ndarray) -> go.Figure:
+    """Risk-neutral density of the spot at expiry."""
+    fig = go.Figure(
+        data=go.Scatter(
+            x=spots,
+            y=density,
+            mode="lines",
+            line={"width": 2},
+            hovertemplate="Spot: %{x:.2f}<br>Density: %{y:.4f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        title="<b>Risk-neutral density of S<sub>T</sub></b>",
+        xaxis_title="Spot at expiry",
+        yaxis_title="Density",
+        height=360,
+        margin={"t": 48, "b": 40, "l": 48, "r": 16},
+    )
+    return fig
+
+
 def plot_calendar_heatmap(market_data: pd.DataFrame) -> go.Figure:
     """Plot the calandar heatmap."""
     if market_data.empty:
