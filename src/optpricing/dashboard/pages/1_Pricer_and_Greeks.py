@@ -1,7 +1,9 @@
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from optpricing.atoms import Option, OptionType, Rate, Stock
+from optpricing.dashboard.plots import plot_terminal_density
 from optpricing.dashboard.widgets import build_sidebar
 from optpricing.models import (
     BatesModel,
@@ -247,6 +249,16 @@ if st.button("Calculate Price & Greeks", use_container_width=True):
                         {k: [v] for k, v in results.items() if k != "Price"}
                     )
                     st.dataframe(greeks_df)
+
+                if getattr(model, "supports_cf", False):
+                    log_spot, log_density = COSTechnique().density(
+                        stock, model, rate, maturity, **pricing_kwargs
+                    )
+                    spots = np.exp(log_spot)
+                    st.plotly_chart(
+                        plot_terminal_density(spots, log_density / spots),
+                        use_container_width=True,
+                    )
 
             except Exception as e:
                 st.error(f"Calculation failed: {e}")

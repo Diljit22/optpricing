@@ -14,7 +14,8 @@ __doc__ = """
 Defines the COS method of Fang & Oosterlee (2008): the density of ``ln S_T`` is
 expanded in a Fourier-cosine series on a truncation range, whose coefficients
 are read off the characteristic function, and the put payoff is integrated
-against it in closed form.
+against it in closed form. The same coefficients recover the density and the
+CDF of ``ln S_T``.
 """
 
 _CUMULANT_STEPS = 2.0 ** np.arange(-14, 5)
@@ -338,6 +339,128 @@ def cos_prices(
     )
 
 
+def _cos_density_series(
+    phi: Any,
+    spot: float,
+    r: float,
+    q: float,
+    T: float,
+    *,
+    width: float = 10.0,
+    tail_tol: float = 1e-12,
+    strip: tuple[float, float] | None = None,
+    n_terms: int | None = None,
+    tol: float = 1e-12,
+    max_terms: int = 1 << 16,
+) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """
+    Truncation ``[a, b]``, frequencies ``u_k`` and density coefficients ``A_k``.
+
+    ``A_k = (2 / (b - a)) Re[phi(u_k) exp(-i u_k a)]``, with the ``k = 0`` term
+    halved (Fang & Oosterlee 2008, eq. 18). The range and the term count are
+    the same rules as :func:`cos_prices`.
+    """
+    log_forward = math.log(spot) + (r - q) * T
+    a, b = cos_truncation(phi, log_forward, width, tail_tol, strip)
+    n = n_terms or cos_n_terms(phi, a, b, tol=tol, max_terms=max_terms)
+    span = b - a
+    u = np.arange(n) * (math.pi / span)
+    with np.errstate(all="ignore"):
+        coeffs = (2.0 / span) * np.real(
+            np.asarray(phi(u), dtype=complex) * np.exp(-1j * u * a)
+        )
+    coeffs[0] *= 0.5
+    return a, b, u, coeffs
+
+
+def cos_density(
+    phi: Any,
+    spot: float,
+    r: float,
+    q: float,
+    T: float,
+    *,
+    n_grid: int = 512,
+    width: float = 10.0,
+    tail_tol: float = 1e-12,
+    strip: tuple[float, float] | None = None,
+    n_terms: int | None = None,
+    tol: float = 1e-12,
+    max_terms: int = 1 << 16,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    COS density of ``ln S_T`` on the truncation range.
+
+    Returns ``(log_spot, density)`` with ``density`` the risk-neutral density
+    of ``y = ln S_T``. The density of the spot is ``density / spot``.
+    """
+    if n_grid < 2:
+        raise ValueError("n_grid must be at least 2.")
+    a, b, u, coeffs = _cos_density_series(
+        phi,
+        spot,
+        r,
+        q,
+        T,
+        width=width,
+        tail_tol=tail_tol,
+        strip=strip,
+        n_terms=n_terms,
+        tol=tol,
+        max_terms=max_terms,
+    )
+    log_spot = np.linspace(a, b, n_grid)
+    density = np.cos(np.outer(log_spot - a, u)) @ coeffs
+    return log_spot, density
+
+
+def cos_cdf(
+    phi: Any,
+    log_spot: float | np.ndarray,
+    spot: float,
+    r: float,
+    q: float,
+    T: float,
+    *,
+    width: float = 10.0,
+    tail_tol: float = 1e-12,
+    strip: tuple[float, float] | None = None,
+    n_terms: int | None = None,
+    tol: float = 1e-12,
+    max_terms: int = 1 << 16,
+) -> float | np.ndarray:
+    """
+    COS CDF of ``ln S_T`` at ``log_spot``.
+
+    ``F(x) = A_0 (x - a) + sum_{k>=1} A_k / u_k * sin(u_k (x - a))`` on
+    ``[a, b]``, and 0 or 1 outside that range. ``1 - F(ln K)`` is the
+    risk-neutral probability that ``S_T`` finishes above ``K``.
+    """
+    a, b, u, coeffs = _cos_density_series(
+        phi,
+        spot,
+        r,
+        q,
+        T,
+        width=width,
+        tail_tol=tail_tol,
+        strip=strip,
+        n_terms=n_terms,
+        tol=tol,
+        max_terms=max_terms,
+    )
+    x = np.asarray(log_spot, dtype=float)
+    scalar = x.ndim == 0
+    x = np.atleast_1d(x)
+    xa = np.clip(x, a, b) - a
+    cdf = coeffs[0] * xa + np.sin(np.outer(xa, u[1:])) @ (coeffs[1:] / u[1:])
+    cdf = np.where(x <= a, 0.0, cdf)
+    cdf = np.where(x >= b, 1.0, cdf)
+    if scalar:
+        return float(cdf[0])
+    return cdf
+
+
 class COSTechnique(BaseTechnique, GreekMixin, IVMixin):
     """
     Prices European options with the COS method (Fang & Oosterlee 2008).
@@ -347,7 +470,8 @@ class COSTechnique(BaseTechnique, GreekMixin, IVMixin):
     fixed grid, stays accurate when the characteristic function decays slowly
     (strong Feller violation in Heston, Variance Gamma and CGMY at short
     maturities), because the number of terms adapts to the decay. The delta is
-    a by-product of the pricing series.
+    a by-product of the pricing series. `density` and `cdf` recover the
+    risk-neutral law of ``ln S_T`` from the same coefficients.
     """
 
     def __init__(
@@ -461,3 +585,94 @@ class COSTechnique(BaseTechnique, GreekMixin, IVMixin):
         if delta_val is not None and np.isfinite(delta_val):
             return delta_val
         return super().delta(option, stock, model, rate, h_frac=h_frac, **kwargs)
+
+    def _require_cf(self, model: BaseModel) -> None:
+        if not model.supports_cf:
+            raise TypeError(
+                f"Model '{model.name}' does not support a characteristic function."
+            )
+
+    def density(
+        self,
+        stock: Stock,
+        model: BaseModel,
+        rate: Rate,
+        maturity: float,
+        *,
+        n_grid: int = 512,
+        **kwargs: Any,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Risk-neutral density of ``ln S_T``.
+
+        Parameters
+        ----------
+        stock : Stock
+            The underlying asset's properties.
+        model : BaseModel
+            The financial model. Must support a characteristic function.
+        rate : Rate
+            The risk-free rate structure.
+        maturity : float
+            Time to expiry in years.
+        n_grid : int, optional
+            Number of points on the log-spot grid, by default 512.
+
+        Returns
+        -------
+        tuple[np.ndarray, np.ndarray]
+            ``(log_spot, density)``. The density of the spot is
+            ``density / spot``.
+        """
+        self._require_cf(model)
+        if maturity <= 0:
+            raise ValueError(f"Maturity must be positive, got {maturity}")
+        r, q = rate.get_rate(maturity), stock.dividend
+        phi = model.cf(t=maturity, spot=stock.spot, r=r, q=q, **kwargs)
+        return cos_density(
+            phi,
+            stock.spot,
+            r,
+            q,
+            maturity,
+            n_grid=n_grid,
+            width=self.width,
+            strip=model.moment_strip(),
+            n_terms=self.n_terms,
+            tol=self.tol,
+            max_terms=self.max_terms,
+        )
+
+    def cdf(
+        self,
+        stock: Stock,
+        model: BaseModel,
+        rate: Rate,
+        maturity: float,
+        log_spot: float | np.ndarray,
+        **kwargs: Any,
+    ) -> float | np.ndarray:
+        """
+        Risk-neutral CDF of ``ln S_T`` at ``log_spot``.
+
+        ``1 - cdf(..., log(strike))`` is the probability that the spot finishes
+        above the strike.
+        """
+        self._require_cf(model)
+        if maturity <= 0:
+            raise ValueError(f"Maturity must be positive, got {maturity}")
+        r, q = rate.get_rate(maturity), stock.dividend
+        phi = model.cf(t=maturity, spot=stock.spot, r=r, q=q, **kwargs)
+        return cos_cdf(
+            phi,
+            log_spot,
+            stock.spot,
+            r,
+            q,
+            maturity,
+            width=self.width,
+            strip=model.moment_strip(),
+            n_terms=self.n_terms,
+            tol=self.tol,
+            max_terms=self.max_terms,
+        )

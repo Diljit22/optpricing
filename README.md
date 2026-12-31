@@ -230,7 +230,7 @@ Heston finished with `vol_of_vol` on its upper bound of 1.5. That row is the bou
 ## Also in the box
 
 * **Models.** Stochastic volatility (Heston, SABR), jumps (Merton, Bates, Kou, SABR with jumps), pure Lévy (VG, NIG, CGMY, Hyperbolic), local volatility (CEV, Dupire), rates (Vasicek, CIR), Black's approximation, the perpetual put, and parity / implied rate.
-* **Techniques.** Closed form, COS, Carr–Madan FFT, Gauss–Legendre, Crank–Nicolson, CRR, Leisen–Reimer, trinomial, European Monte Carlo, Longstaff–Schwartz.
+* **Techniques.** Closed form, COS, Carr–Madan FFT, Gauss–Legendre, Crank–Nicolson, CRR, Leisen–Reimer, trinomial, European Monte Carlo, Longstaff–Schwartz. COS also returns the risk-neutral density and CDF of the terminal spot.
 * **CLI and dashboard.** `optpricing price` prices one contract from the terminal (`--ticker` downloads a chain and needs a network), and `optpricing calibrate`, `backtest`, and `tune` walk a saved chain without a download; `optpricing dashboard` (the `ui` extra) is the Streamlit app in the gif, also hosted at [optpricing.streamlit.app](https://optpricing.streamlit.app/).
 
 Guides: [Introduction](https://diljit22.github.io/optpricing/guide/introduction/), [Installation](https://diljit22.github.io/optpricing/guide/installation/), [Getting started](https://diljit22.github.io/optpricing/guide/getting_started/), [Methods](https://diljit22.github.io/optpricing/guide/methods/), [Validation](https://diljit22.github.io/optpricing/guide/validation/), [API](https://diljit22.github.io/optpricing/guide/API/), [CLI](https://diljit22.github.io/optpricing/guide/CLI/), [Examples](https://diljit22.github.io/optpricing/guide/examples/).

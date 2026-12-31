@@ -17,7 +17,13 @@ from optpricing.models import (
     VarianceGammaModel,
 )
 from optpricing.techniques import COSTechnique
-from optpricing.techniques.cos import build_cos_grid, cos_prices, cos_prices_from_grid
+from optpricing.techniques.cos import (
+    build_cos_grid,
+    cos_cdf,
+    cos_density,
+    cos_prices,
+    cos_prices_from_grid,
+)
 
 
 @pytest.fixture
@@ -219,3 +225,96 @@ def test_cos_slow_but_resolved_series_does_not_warn():
         warnings.simplefilter("error")
         price = COSTechnique().price(option, Stock(spot=100.0), model, Rate(rate=0.05))
     assert price.price == pytest.approx(9.2659572019, abs=1e-9)
+
+
+def test_cos_density_matches_black_scholes_lognormal(setup):
+    """Y = ln S_T is N(ln S + (r-q-σ²/2)T, σ²T). Fang and Oosterlee (2008)."""
+    _, stock, model, rate = setup
+    T, sigma = 1.0, 0.2
+    r, q = rate.get_rate(T), stock.dividend
+    phi = model.cf(t=T, spot=stock.spot, r=r, q=q)
+    log_spot, density = cos_density(
+        phi, stock.spot, r, q, T, n_grid=1025, strip=model.moment_strip()
+    )
+    mu = math.log(stock.spot) + (r - q - 0.5 * sigma**2) * T
+    sd = sigma * math.sqrt(T)
+    truth = np.exp(-0.5 * ((log_spot - mu) / sd) ** 2) / (sd * math.sqrt(2.0 * math.pi))
+    assert np.max(np.abs(density - truth)) < 1e-10
+    assert np.trapezoid(density, log_spot) == pytest.approx(1.0, abs=1e-12)
+    forward = stock.spot * math.exp((r - q) * T)
+    recovered = np.trapezoid(np.exp(log_spot) * density, log_spot)
+    assert recovered == pytest.approx(forward, abs=1e-10)
+
+
+@pytest.mark.parametrize("T", [1 / 365, 0.25, 1.0])
+@pytest.mark.parametrize("strike", [80.0, 100.0, 120.0])
+def test_cos_cdf_matches_black_scholes_d2(setup, T, strike):
+    """1 - F(ln K) = N(d2), the cash-or-nothing probability."""
+    _, stock, model, rate = setup
+    r, q, sigma = rate.get_rate(T), stock.dividend, 0.2
+    phi = model.cf(t=T, spot=stock.spot, r=r, q=q)
+    cdf = cos_cdf(
+        phi, math.log(strike), stock.spot, r, q, T, strip=model.moment_strip()
+    )
+    d2 = (math.log(stock.spot / strike) + (r - q - 0.5 * sigma**2) * T) / (
+        sigma * math.sqrt(T)
+    )
+    survival = 0.5 * math.erfc(-d2 / math.sqrt(2.0))
+    assert 1.0 - cdf == pytest.approx(survival, abs=1e-12)
+
+
+def test_cos_technique_density_and_cdf_match_the_series(setup):
+    option, stock, model, rate = setup
+    technique = COSTechnique()
+    log_spot, density = technique.density(stock, model, rate, option.maturity)
+    r, q = rate.get_rate(option.maturity), stock.dividend
+    phi = model.cf(t=option.maturity, spot=stock.spot, r=r, q=q)
+    series_x, series_f = cos_density(
+        phi, stock.spot, r, q, option.maturity, strip=model.moment_strip()
+    )
+    np.testing.assert_allclose(log_spot, series_x)
+    np.testing.assert_allclose(density, series_f)
+    log_k = math.log(option.strike)
+    assert technique.cdf(stock, model, rate, option.maturity, log_k) == pytest.approx(
+        cos_cdf(
+            phi, log_k, stock.spot, r, q, option.maturity, strip=model.moment_strip()
+        )
+    )
+
+
+def test_cos_density_rejects_models_without_a_cf(setup):
+    _, stock, _, rate = setup
+    non_cf = MagicMock()
+    non_cf.supports_cf = False
+    non_cf.name = "NoCFModel"
+    with pytest.raises(TypeError, match="does not support a characteristic function"):
+        COSTechnique().density(stock, non_cf, rate, 1.0)
+    with pytest.raises(ValueError, match="n_grid"):
+        COSTechnique().density(
+            stock, BSMModel(params={"sigma": 0.2}), rate, 1.0, n_grid=1
+        )
+
+
+def test_heston_density_is_a_martingale_measure():
+    stock = Stock(spot=100.0, dividend=0.01)
+    rate = Rate(rate=0.05)
+    model = HestonModel(
+        params={
+            "v0": 0.04,
+            "kappa": 2.0,
+            "theta": 0.05,
+            "rho": -0.7,
+            "vol_of_vol": 0.3,
+        }
+    )
+    T = 1.0
+    log_spot, density = COSTechnique().density(stock, model, rate, T, n_grid=2049)
+    assert np.trapezoid(density, log_spot) == pytest.approx(1.0, abs=1e-10)
+    forward = stock.spot * math.exp((rate.get_rate(T) - stock.dividend) * T)
+    recovered = np.trapezoid(np.exp(log_spot) * density, log_spot)
+    assert recovered == pytest.approx(forward, rel=1e-8)
+    grid = np.linspace(log_spot[0], log_spot[-1], 9)
+    cdf = COSTechnique().cdf(stock, model, rate, T, grid)
+    assert np.all(np.diff(cdf) >= -1e-12)
+    assert cdf[0] == pytest.approx(0.0, abs=1e-12)
+    assert cdf[-1] == pytest.approx(1.0, abs=1e-12)

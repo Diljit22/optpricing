@@ -82,7 +82,8 @@ hook, so the rest of the library does not special-case them.
 add delta, gamma, vega, theta, rho and implied volatility. A technique that can
 see the derivative on its own grid (the PDE, the trees, COS) overrides the
 bump. The others use a numerical bump through `price`, so a new technique gets
-Greeks without a new formula.
+Greeks without a new formula. COS also returns the density and CDF of
+\(\ln S_T\) from the pricing coefficients.
 
 The heavy numerical code sits in `techniques/kernels/`: numba Monte Carlo and
 Longstaff–Schwartz, and the numpy lattice and PDE sweeps. The technique class
